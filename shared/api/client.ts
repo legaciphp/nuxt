@@ -16,18 +16,24 @@ type Shape =
   | { readonly items: Shape }
   | { readonly fields: { readonly [field: string]: Shape } };
 
-/** A response with an error status. `body` holds the parsed response. */
+/**
+ * A response with an error status. The API answers errors as RFC 9457
+ * problems: `message` is the problem's detail, or else its title, and
+ * `type` names the kind of problem ("about:blank" when the status says
+ * it all). `body` holds the parsed response, with any extension members.
+ */
 export class ApiError extends Error {
   readonly status: number;
+  readonly type: string;
   readonly body: unknown;
 
   constructor(status: number, body: unknown) {
-    const message = typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
-      ? body.message
-      : `Request failed with status ${status}`;
-    super(message);
+    const problem = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+    const text = (value: unknown) => typeof value === 'string' && value !== '' ? value : undefined;
+    super(text(problem.detail) ?? text(problem.title) ?? `Request failed with status ${status}`);
     this.name = 'ApiError';
     this.status = status;
+    this.type = text(problem.type) ?? 'about:blank';
     this.body = body;
   }
 }
@@ -45,13 +51,16 @@ export class ValidationError extends ApiError {
   }
 }
 
-export interface ErrorResponse {
-  message: string;
-}
-
 export interface LoginInput {
   email: string;
   password: string;
+}
+
+export interface Problem {
+  type: string;
+  title: string;
+  status: number;
+  detail?: string;
 }
 
 export interface Session {
@@ -66,8 +75,11 @@ export interface User {
   created_at: Date;
 }
 
-export interface ValidationErrorResponse {
-  message: string;
+export interface ValidationProblem {
+  type: string;
+  title: string;
+  status: number;
+  detail?: string;
   errors: Record<string, string[]>;
 }
 
@@ -150,7 +162,7 @@ export class Client {
     return this.#send<User>('GET', `/me`, {}, {"ref":"User"});
   }
 
-  async #send<T>(method: string, path: string, request: { body?: unknown; query?: object } = {}, shape?: Shape): Promise<T> {
+  async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; form?: boolean } = {}, shape?: Shape): Promise<T> {
     const url = new URL(this.#options.baseUrl.replace(/\/+$/, '') + path);
 
     for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -162,9 +174,23 @@ export class Client {
     }
 
     const headers: Record<string, string> = { Accept: 'application/json', ...this.#options.headers };
-    let body: string | null = null;
+    let body: string | FormData | null = null;
 
-    if (request.body !== undefined) {
+    if (request.form) {
+      // Files go as a multipart form; fetch sets its Content-Type and boundary.
+      const form = new FormData();
+
+      for (const [key, value] of Object.entries(request.body as object)) {
+        if (value === undefined || value === null) continue;
+
+        for (const item of Array.isArray(value) ? value : [value]) {
+          const name = Array.isArray(value) ? `${key}[]` : key;
+          form.append(name, item instanceof Blob ? item : item instanceof Date ? item.toISOString() : String(item));
+        }
+      }
+
+      body = form;
+    } else if (request.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(request.body);
     }

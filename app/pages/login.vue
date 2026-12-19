@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ValidationErrorResponse } from '#shared/api/client'
+import type { ValidationProblem } from '#shared/api/client'
 
 const email = ref('')
 const password = ref('')
@@ -17,9 +17,10 @@ async function signIn() {
     useUser().value = null
     await navigateTo('/')
   } catch (error: any) {
-    const body = error.data as Partial<ValidationErrorResponse> | undefined
+    // Legaci answers errors as RFC 9457 problems: the field errors of a 422, or a detail saying what went wrong.
+    const body = error.data as Partial<ValidationProblem> | undefined
     errors.value = body?.errors ?? {}
-    message.value = body?.errors ? '' : body?.message ?? 'Something went wrong. Try again.'
+    message.value = body?.errors ? '' : body?.detail ?? body?.title ?? 'Something went wrong. Try again.'
   } finally {
     pending.value = false
   }
