@@ -18,7 +18,7 @@ Open http://localhost:3000 and sign in with the email and password `accounts:dem
 
 ## Requirements
 
-The kit works with an API created from `legaci/legaci` v0.3.0 or later, and this release is tested with v0.8.0. Legaci 0.3 answers errors as RFC 9457 problems, with the message in `detail`, which the sign-in page shows. To upgrade an API on v0.2, require `legaci/framework:^0.3` and run `npm run sdk` again; an API created from v0.1.0 also needs its modules moved into `domains/<Domain>/<Module>/`, and the Accounts module's `Sessions/` folder and password migration copied from the starter. It runs on Node 22.22, 24.15, or 26 and later, the versions Nuxt 4.7 supports.
+The kit works with an API created from `legaci/legaci` v0.3.0 or later, and this release is tested with v0.9.0. Legaci 0.3 answers errors as RFC 9457 problems, with the message in `detail`, which the sign-in page shows. To upgrade an API on v0.2, require `legaci/framework:^0.3` and run `npm run sdk` again; an API created from v0.1.0 also needs its modules moved into `domains/<Domain>/<Module>/`, and the Accounts module's `Sessions/` folder and password migration copied from the starter. It runs on Node 22.22, 24.15, or 26 and later, the versions Nuxt 4.7 supports.
 
 ## The typed client
 

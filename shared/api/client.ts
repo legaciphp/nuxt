@@ -124,6 +124,13 @@ export class Client {
   }
 
   /**
+   * GET /ready
+   */
+  async ready(): Promise<unknown> {
+    return this.#send<unknown>('GET', `/ready`);
+  }
+
+  /**
    * GET /openapi.json
    */
   async openapi(): Promise<unknown> {
