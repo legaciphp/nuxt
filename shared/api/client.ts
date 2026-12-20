@@ -9,6 +9,14 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
+type RequestParts = { body?: unknown; query?: object; headers?: Record<string, string | undefined>; form?: boolean };
+
+/** One server-sent event: its name ("message" when the server didn't name it) and its data. */
+export interface ServerSentEvent<T> {
+  event: string;
+  data: T;
+}
+
 /** Where the dates sit in a response, so the client can turn them into Date objects. */
 type Shape =
   | 'date'
@@ -169,7 +177,69 @@ export class Client {
     return this.#send<User>('GET', `/me`, {}, {"ref":"User"});
   }
 
-  async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; headers?: Record<string, string | undefined>; form?: boolean } = {}, shape?: Shape): Promise<T> {
+  async #send<T>(method: string, path: string, request: RequestParts = {}, shape?: Shape): Promise<T> {
+    const response = await this.#fetch(method, path, request, 'application/json');
+    const data = await this.#read(response);
+
+    return (shape === undefined ? data : revive(data, shape)) as T;
+  }
+
+  async *#stream<T>(method: string, path: string, request: RequestParts = {}, shape?: Shape): AsyncGenerator<ServerSentEvent<T>> {
+    const response = await this.#fetch(method, path, request, 'text/event-stream');
+
+    if (!response.ok || response.body === null) {
+      await this.#read(response);
+      throw new ApiError(response.status, undefined);
+    }
+
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+
+        if (done) return;
+
+        buffer += value;
+        let end: number;
+
+        // Events end with a blank line.
+        while ((end = buffer.indexOf('\n\n')) !== -1) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          let event = 'message';
+          const lines: string[] = [];
+
+          for (const line of block.split('\n')) {
+            const colon = line.indexOf(':');
+            const field = colon === -1 ? line : line.slice(0, colon);
+            const text = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '');
+
+            if (field === 'event') event = text;
+            else if (field === 'data') lines.push(text);
+          }
+
+          if (lines.length === 0) continue;
+
+          const data: unknown = JSON.parse(lines.join('\n'));
+
+          // The server failed after the stream began, when it could no longer send an error status.
+          if (event === 'error') {
+            const status = typeof data === 'object' && data !== null && 'status' in data ? Number(data.status) : 500;
+            throw new ApiError(status, data);
+          }
+
+          yield { event, data: (shape === undefined ? data : revive(data, shape)) as T };
+        }
+      }
+    } finally {
+      // Leaving the loop early closes the connection, which stops the server's generator.
+      await reader.cancel().catch(() => undefined);
+    }
+  }
+
+  async #fetch(method: string, path: string, request: RequestParts, accept: string): Promise<Response> {
     const url = new URL(this.#options.baseUrl.replace(/\/+$/, '') + path);
 
     for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -180,7 +250,7 @@ export class Client {
       }
     }
 
-    const headers: Record<string, string> = { Accept: 'application/json', ...this.#options.headers };
+    const headers: Record<string, string> = { Accept: accept, ...this.#options.headers };
 
     for (const [key, value] of Object.entries(request.headers ?? {})) {
       if (value !== undefined) headers[key] = value;
@@ -206,7 +276,11 @@ export class Client {
       body = JSON.stringify(request.body);
     }
 
-    const response = await (this.#options.fetch ?? fetch)(url, { method, headers, body });
+    return (this.#options.fetch ?? fetch)(url, { method, headers, body });
+  }
+
+  /** The response's body, parsed when it's JSON; throws when its status is an error. */
+  async #read(response: Response): Promise<unknown> {
     const text = await response.text();
     const data: unknown = text === ''
       ? undefined
@@ -215,6 +289,6 @@ export class Client {
     if (response.status === 422) throw new ValidationError(data);
     if (!response.ok) throw new ApiError(response.status, data);
 
-    return (shape === undefined ? data : revive(data, shape)) as T;
+    return data;
   }
 }
