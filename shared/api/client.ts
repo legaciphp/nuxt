@@ -162,7 +162,7 @@ export class Client {
     return this.#send<User>('GET', `/me`, {}, {"ref":"User"});
   }
 
-  async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; form?: boolean } = {}, shape?: Shape): Promise<T> {
+  async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; headers?: Record<string, string | undefined>; form?: boolean } = {}, shape?: Shape): Promise<T> {
     const url = new URL(this.#options.baseUrl.replace(/\/+$/, '') + path);
 
     for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -174,6 +174,10 @@ export class Client {
     }
 
     const headers: Record<string, string> = { Accept: 'application/json', ...this.#options.headers };
+
+    for (const [key, value] of Object.entries(request.headers ?? {})) {
+      if (value !== undefined) headers[key] = value;
+    }
     let body: string | FormData | null = null;
 
     if (request.form) {
