@@ -11,6 +11,9 @@ export interface ClientOptions {
 
 type RequestParts = { body?: unknown; query?: object; headers?: Record<string, string | undefined>; form?: boolean };
 
+/** A sort order: keys separated by commas, each with "-" in front for descending, as in "-created_at,title". */
+export type Sort<K extends string> = `${'' | '-'}${K}` | `${'' | '-'}${K},${string}`;
+
 /** One server-sent event: its name ("message" when the server didn't name it) and its data. */
 export interface ServerSentEvent<T> {
   event: string;
